@@ -36,6 +36,14 @@ class AnalyticsService {
     eventType: AnalyticsEventType,
     properties?: Record<string, unknown>
   ): void {
+    this.recordEvent(eventType, properties, true);
+  }
+
+  private recordEvent(
+    eventType: AnalyticsEventType,
+    properties: Record<string, unknown> | undefined,
+    checkForConversions: boolean
+  ): void {
     const abService = getABTestingService();
     const userId = abService.getCurrentUserId();
     const sessionId = abService.getCurrentSessionId();
@@ -63,8 +71,12 @@ class AnalyticsService {
     // Store event
     this.saveEvent(event);
 
-    // Check for conversions
-    this.checkConversions(event);
+    // Check for conversions. The synthetic conversion event recorded by
+    // trackConversion must not be checked again: a goal registered on
+    // FORM_SUBMIT would otherwise match its own conversion event forever.
+    if (checkForConversions) {
+      this.checkConversions(event);
+    }
 
     // Debug logging
     if (import.meta.env.DEV) {
@@ -124,11 +136,15 @@ class AnalyticsService {
    * Track a conversion
    */
   private trackConversion(goal: ConversionGoal, event: AnalyticsEvent): void {
-    this.trackEvent(AnalyticsEventType.FORM_SUBMIT, {
-      conversionGoal: goal.id,
-      conversionValue: goal.value,
-      originalEvent: event.eventType,
-    });
+    this.recordEvent(
+      AnalyticsEventType.FORM_SUBMIT,
+      {
+        conversionGoal: goal.id,
+        conversionValue: goal.value,
+        originalEvent: event.eventType,
+      },
+      false
+    );
 
     if (import.meta.env.DEV) {
       console.log('[Analytics] Conversion tracked:', goal.name);
